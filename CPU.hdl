@@ -1,0 +1,61 @@
+// CPU.hdl -- the Hack CPU.
+//
+// Instruction bits (C-instruction = 111a cccc ccdd djjj):
+//   [15]   = 1 for C-instruction, 0 for A-instruction
+//   [12]   = a   (0: ALU uses A, 1: ALU uses M)
+//   [11..6]= zx nx zy ny f no  (ALU control)
+//   [5]    = d1  write to A
+//   [4]    = d2  write to D
+//   [3]    = d3  write to M
+//   [2..0] = j1 j2 j3  jump if out<0, out=0, out>0
+
+CHIP CPU {
+    IN  inM[16],          // value of M (RAM[A]) coming from memory
+        instruction[16],  // instruction from ROM
+        reset;            // 1 = restart the program
+    OUT outM[16],         // value to write to memory
+        writeM,           // 1 = write outM to memory
+        addressM[15],     // which memory address (this is A)
+        pc[15];           // address of the next instruction
+
+    PARTS:
+    // ---- A register ------------------------------------------------
+    Not(in=instruction[15], out=isA);                 // A-instruction?
+    // A-instruction: load the instruction itself (the number after @)
+    // C-instruction: load the ALU result (if d1 says so)
+    Mux16(a=aluOut, b=instruction, sel=isA, out=aIn);
+    Or(a=isA, b=instruction[5], out=loadA);
+    ARegister(in=aIn, load=loadA, out=aOut, out[0..14]=addressM);
+
+    // ---- ALU inputs ------------------------------------------------
+    Mux16(a=aOut, b=inM, sel=instruction[12], out=aluY);   // A or M
+
+    // ---- D register ------------------------------------------------
+    And(a=instruction[15], b=instruction[4], out=loadD);
+    DRegister(in=aluOut, load=loadD, out=dOut);
+
+    // ---- ALU -------------------------------------------------------
+    ALU(x=dOut, y=aluY,
+        zx=instruction[11], nx=instruction[10],
+        zy=instruction[9],  ny=instruction[8],
+        f=instruction[7],   no=instruction[6],
+        out=aluOut, out=outM, zr=zr, ng=ng);
+
+    // ---- write to memory (only for C-instructions with d3 = 1) -----
+    And(a=instruction[15], b=instruction[3], out=writeM);
+
+    // ---- jump logic ------------------------------------------------
+    Not(in=ng, out=notNg);
+    Not(in=zr, out=notZr);
+    And(a=notNg, b=notZr, out=positive);              // out > 0
+    And(a=instruction[0], b=positive, out=jgt);
+    And(a=instruction[1], b=zr,       out=jeq);
+    And(a=instruction[2], b=ng,       out=jlt);
+    Or(a=jgt, b=jeq, out=jge);
+    Or(a=jge, b=jlt, out=jumpIfTrue);
+    And(a=instruction[15], b=jumpIfTrue, out=jump);   // only C-instructions jump
+
+    // ---- program counter -------------------------------------------
+    // if jump: load A.   else: add 1.   reset overrides everything.
+    PC(in=aOut, load=jump, inc=true, reset=reset, out[0..14]=pc);
+}

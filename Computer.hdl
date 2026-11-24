@@ -1,0 +1,17 @@
+// Computer.hdl -- ROM + CPU + Memory wired together.
+//
+//   ROM32K  gives the instruction at address pc
+//   CPU     executes it, says which memory address and what to write
+//   Memory  stores data, drives the screen, reads the keyboard
+
+CHIP Computer {
+    IN reset;
+
+    PARTS:
+    ROM32K(address=pc, out=instruction);
+
+    CPU(inM=memOut, instruction=instruction, reset=reset,
+        outM=outM, writeM=writeM, addressM=addressM, pc=pc);
+
+    Memory(in=outM, load=writeM, address=addressM, out=memOut);
+}
